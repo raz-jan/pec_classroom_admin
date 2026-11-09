@@ -439,12 +439,10 @@ function pecAttemptCompleted(array $attempt): bool
 function pecModuleResults(array $outcomes, int $total, bool $hasError): array
 {
     if ($hasError) {
-        return ['progress' => '---', 'pass_rate' => '---'];
+        return ['progress' => '---'];
     }
-    $passed = count(array_filter($outcomes));
     return [
         'progress' => count($outcomes) . ' / ' . $total,
-        'pass_rate' => $total > 0 ? number_format(100 * $passed / $total, 1, ',', '') . '%' : '---',
     ];
 }
 
@@ -490,15 +488,14 @@ function pecExportExcel(array $users, array $tests, array $matrix, array $userEr
     $text('A2', $course . ' / ' . $group);
     $text('A3', 'Laatste update: ' . $loadedAt . ' | Mening/avis: ' . ($showOpinion ? 'zichtbaar' : 'verborgen'));
     $text('A4', 'Laatste poging per test. --- = geen score. Zie celnotities voor status, tijdstip en API-fouten.');
-    $text('A5', 'Voortgang = modules met een ingediende test / alle toetsmodules. Slaagpercentage = geslaagde modules (minstens 60% bij een poging) / alle toetsmodules. Herkansingen tellen eenmaal; mening/avis telt niet mee.');
-    $headers = array_merge(['Gebruiker', 'E-mail', 'Voortgang', 'Slaagpercentage'], $tests);
+    $text('A5', 'Voortgang = modules met een ingediende test / alle toetsmodules. Herkansingen tellen eenmaal; mening/avis telt niet mee.');
+    $headers = array_merge(['Gebruiker', 'E-mail', 'Voortgang'], $tests);
     foreach ($headers as $index => $header) {
         $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
         $text($column . '6', $header);
         $sheet->getColumnDimension($column)->setWidth($index < 2 ? 32 : 18);
     }
     $sheet->getColumnDimension('C')->setWidth(12);
-    $sheet->getColumnDimension('D')->setWidth(20);
     $colors = ['high' => 'C9F0C5', 'low' => 'F6D0D6', 'empty' => 'FFFFFF'];
     foreach ($users as $index => $user) {
         $row = $index + 7;
@@ -506,12 +503,11 @@ function pecExportExcel(array $users, array $tests, array $matrix, array $userEr
         $text('A' . $row, pecUserName($user));
         $text('B' . $row, (string) ($user['email'] ?? ($user['login'] ?? '')));
         $text('C' . $row, $moduleResults[$uid]['progress']);
-        $text('D' . $row, $moduleResults[$uid]['pass_rate']);
         if (isset($userErrors[$uid])) {
             $sheet->getComment('A' . $row)->getText()->createTextRun('API-fout: ' . $userErrors[$uid]);
         }
         foreach ($tests as $testIndex => $test) {
-            $cell = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($testIndex + 5) . $row;
+            $cell = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($testIndex + 4) . $row;
             $attempt = $matrix[$uid][$test] ?? null;
             $text($cell, pecDisplayScore($attempt['score'] ?? null));
             $sheet->getStyle($cell)->getFill()->setFillType('solid')->getStartColor()->setRGB($colors[pecCellClass($attempt)]);
@@ -526,7 +522,7 @@ function pecExportExcel(array $users, array $tests, array $matrix, array $userEr
     $sheet->getStyle('A6:' . $lastColumn . '6')->getAlignment()->setWrapText(true);
     $sheet->getRowDimension(6)->setRowHeight(60);
     $sheet->setAutoFilter('A6:' . $lastColumn . (count($users) + 6));
-    $sheet->freezePane('E7');
+    $sheet->freezePane('D7');
     $sheet->getPageSetup()->setOrientation('landscape')->setFitToWidth(1)->setFitToHeight(0);
     $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(1, 6);
     // Build the file before sending headers so failures still produce a readable page.
@@ -890,7 +886,7 @@ if (($_GET['export'] ?? '') === 'xlsx') {
           <span><i class="dot low"></i> lager dan 60%</span>
           <span><i class="dot empty"></i> geen resultaat</span>
         </div>
-        <div class="hint">Voortgang = modules met een ingediende test / alle toetsmodules. Slaagpercentage = geslaagde modules (minstens 60% bij een poging) / alle toetsmodules. Alleen actieve toetsmodules tellen mee. Herkansingen tellen eenmaal; mening/avis telt niet mee.</div>
+        <div class="hint">Voortgang = modules met een ingediende test / alle toetsmodules. Alleen actieve toetsmodules tellen mee. Herkansingen tellen eenmaal; mening/avis telt niet mee.</div>
       </div>
 
       <?php if ($users === []): ?>
@@ -912,7 +908,6 @@ if (($_GET['export'] ?? '') === 'xlsx') {
                   <a href="?<?= pecH(http_build_query(array_merge($reportQuery, ['user_order' => $nextUserOrder]))) ?>" title="Volgende sortering: <?= pecH($userOrderOptions[$nextUserOrder]) ?>">Gebruiker · <?= pecH($userOrderOptions[$userOrder]) ?></a>
                 </th>
                 <th class="total-cell test-head" scope="col" title="Modules met een ingediende test / alle actieve toetsmodules"><span>Voortgang</span></th>
-                <th class="total-cell test-head" scope="col" title="Modules met minstens 60% bij een poging / alle actieve toetsmodules"><span>Slaagpercentage</span></th>
                 <?php foreach ($tests as $testName): ?>
                   <th class="test-head"><span><?= pecH($testName) ?></span></th>
                 <?php endforeach; ?>
@@ -937,7 +932,6 @@ if (($_GET['export'] ?? '') === 'xlsx') {
                     <?php endif; ?>
                   </td>
                   <td class="total-cell"><strong><?= pecH($moduleResults[$uid]['progress']) ?></strong></td>
-                  <td class="total-cell"><strong><?= pecH($moduleResults[$uid]['pass_rate']) ?></strong></td>
                   <?php foreach ($tests as $testName): ?>
                     <?php $attempt = $matrix[$uid][$testName] ?? null; ?>
                     <?php $class = 'score-cell ' . pecCellClass($attempt); ?>
@@ -960,7 +954,7 @@ if (($_GET['export'] ?? '') === 'xlsx') {
   if (matrix) {
     const printable = document.createElement('div');
     printable.className = 'report-print-matrices';
-    const fixedColumns = 3; // Repeat the participant, progress and pass rate in every section.
+    const fixedColumns = 2; // Repeat the participant and progress in every section.
     const testCount = matrix.tHead.rows[0].cells.length - fixedColumns;
     for (let start = fixedColumns; start < fixedColumns + testCount; start += 10) {
       const section = document.createElement('section');
